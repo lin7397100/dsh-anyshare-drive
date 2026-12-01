@@ -70,14 +70,32 @@ New-Item -ItemType SymbolicLink `
 ### 重启 DSH
 
 ```bash
-# 找到 DSH 进程（按你自己的端口）
-ps -eo pid,cmd | grep 'dsh web'
+# systemd 管理的实例（如服务器 dsh-user@<userid>）
+sudo systemctl restart dsh-user@<userid>
 
-# 重启（示例端口 5000）
+# 非 systemd 的直接启动（示例端口 5000）
 pnpm dsh web --host 0.0.0.0 --port 5000 --no-open
 ```
 
-Windows 直接关掉 DSH 窗口再启动即可。
+Windows 直接关掉 DSH 窗口再启动即可。Web 版升级后需**强刷浏览器缓存**（Ctrl+Shift+R），否则会继续跑旧的 JS。
+
+---
+
+## 添加到会话的行为（重要）
+
+勾选文件 → 「添加到会话」/「添加到新会话」后：
+
+- 附件以**草稿芯片**形式挂进目标会话的输入框，**不会自动发送、不触发 Agent 执行**；
+- 你在输入框写好请求、点发送后，Agent 才会处理这些附件；
+- 若目标会话未打开（历史会话），插件会先打开它建立会话绑定再挂附件，因此会**跳转到该会话**。
+
+此行为在 **Windows 桌面版 DSH** 与 **源码部署的 Web 版 DSH**（同源 bundle，均提供 `conversation.createDrafts` / `input.shell` / `uiWorkspace.openSession`）都可用。
+
+### 服务器部署路径约定（10.233.2.32）
+
+爱数插件在服务器上的唯一部署路径是 `/data/deepseek-harness/dsh-plugins/dsh-anyshare-drive`，profile link 必须是 `link:/data/deepseek-harness/dsh-plugins/dsh-anyshare-drive`。**不要部署到 `/opt/dsh-plugins/`**（那是系统插件目录，会造成双副本分裂）。
+
+如需在服务器上更新：把源码上传到该 /data 路径即可（profile 是指向它的 link，无需改 package.json），然后 `sudo systemctl restart dsh-user@<userid>`。
 
 ### 验证安装
 
