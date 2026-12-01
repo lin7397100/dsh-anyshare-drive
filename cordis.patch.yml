@@ -1,0 +1,6 @@
+# Bundle patch layer: mounts the `dsh-anyshare-drive` row so the web client loads its
+# ./client bundle as the browser half.
+- insert:
+    - id: dsh-anyshare-drive
+      name: dsh-anyshare-drive
+      config: {}

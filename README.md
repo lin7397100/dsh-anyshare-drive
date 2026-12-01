@@ -1,0 +1,202 @@
+# dsh-anyshare-drive（爱数云盘工作台）
+
+DSH 侧边栏插件：点击左侧「爱数云盘」图标 → 弹出面板 → 在面板内操作爱数云盘（AnyShare 5.0）。
+
+参考 `dsh-media-desk` 的交互范式（侧边栏入口 + 主面板 + 顶部标签页），只实现本环境**已实测可用**的功能。
+
+---
+
+## 安装（其他电脑）
+
+### 前置条件
+
+- 已安装 DSH（`@deepseek-ai/dsh`）
+- 能找到 DSH 的 profile 目录（默认 `~/.dsh/profiles/web`，Windows 为 `%USERPROFILE%\.dsh\profiles\web`）
+
+### 方式 A：克隆到 profile 的 node_modules（推荐）
+
+```bash
+# 1. 进入 profile 的 node_modules
+cd ~/.dsh/profiles/web/node_modules
+
+# 2. 克隆
+git clone https://github.com/lin7397100/dsh-anyshare-drive.git
+
+# 3. 装依赖（本插件无运行时依赖，vendor 里的库已内置）
+cd dsh-anyshare-drive
+npm install --omit=dev 2>/dev/null || true
+```
+
+Windows PowerShell：
+
+```powershell
+cd $env:USERPROFILE\.dsh\profiles\web\node_modules
+git clone https://github.com/lin7397100/dsh-anyshare-drive.git
+```
+
+### 方式 B：克隆到任意目录 + 软链接
+
+```bash
+git clone https://github.com/lin7397100/dsh-anyshare-drive.git ~/plugins/dsh-anyshare-drive
+ln -s ~/plugins/dsh-anyshare-drive ~/.dsh/profiles/web/node_modules/dsh-anyshare-drive
+```
+
+Windows（管理员 PowerShell）：
+
+```powershell
+git clone https://github.com/lin7397100/dsh-anyshare-drive.git $env:USERPROFILE\plugins\dsh-anyshare-drive
+New-Item -ItemType SymbolicLink `
+  -Path "$env:USERPROFILE\.dsh\profiles\web\node_modules\dsh-anyshare-drive" `
+  -Target "$env:USERPROFILE\plugins\dsh-anyshare-drive"
+```
+
+### 注册到 bundle
+
+编辑 profile 的 `package.json`，把插件加进 `dsh.profile.bundles`：
+
+```json
+{
+  "dsh": {
+    "profile": {
+      "bundles": [
+        "…其他插件…",
+        "dsh-anyshare-drive"
+      ]
+    }
+  }
+}
+```
+
+### 重启 DSH
+
+```bash
+# 找到 DSH 进程（按你自己的端口）
+ps -eo pid,cmd | grep 'dsh web'
+
+# 重启（示例端口 5000）
+pnpm dsh web --host 0.0.0.0 --port 5000 --no-open
+```
+
+Windows 直接关掉 DSH 窗口再启动即可。
+
+### 验证安装
+
+启动后浏览器打开 DSH，**左侧栏应出现「爱数云盘」图标**（order 32）。点它 → 出现登录面板即成功。
+
+如果没出现，检查：
+
+```bash
+# 1. 插件是否在 node_modules
+ls ~/.dsh/profiles/web/node_modules/dsh-anyshare-drive/lib/
+
+# 2. bundle 是否注册
+grep anyshare ~/.dsh/profiles/web/package.json
+
+# 3. DSH 启动日志是否有报错
+```
+
+---
+
+## 配置（重要）
+
+插件默认代理到 `192.18.1.113`（内网爱数服务器）。**换环境需要改地址**：
+
+```bash
+# 编辑 lib/index.js，搜索 ANYS.ASHARE_HOST 或 192.18.1.113
+```
+
+也可以不改代码，通过环境变量覆盖（如果 DSH 支持）：
+
+```bash
+export ANYSHARE_HOST=你的爱数服务器IP
+export ANYSHARE_AUTH_PORT=9998
+export ANYSHARE_API_PORT=9123
+export ANYSHARE_STORAGE_PORT=9029
+```
+
+---
+
+## 功能
+
+### 登录页
+- 输入账号、密码
+- 「保存用户名和密码」勾选 → 凭据存本机 localStorage，下次打开免输入
+- 密码经 RSA（PKCS1 v1.5）加密后提交，不经明文
+
+### 主功能页（顶部 4 个标签）
+| 标签 | 功能 | 说明 |
+|---|---|---|
+| 🔍 搜索 | 文件名 / 正文 / 全文检索 | 支持范围切换，点文件名打开在线预览 |
+| 📁 浏览 | 逐级浏览目录 | 面包屑导航，可在任意目录「上传/新建」 |
+| 📂 新建 | 新建文件夹 | 可指定父目录 gns 路径 |
+| ⬆️ 上传 | 上传文件 | 三步直传，单文件上限 48MB |
+
+### 未实现（受限或不可用，遵循参考文要求）
+- 删除 / 重命名 / 移动（共享盘需权限位 32，实测 403）
+- 外链分享（需 owner 权限，实测 403 `need be owner`）
+- 一次性取根目录（entrydoc / doc 接口本部署返回 400）
+- 下载大文件（>20MB 引导到爱数网页端）
+
+## 架构
+
+```
+浏览器面板 (lib/client.js, React)
+   │  fetch /anyshare-api/<action>   ← 同源，规避 CORS
+   ▼
+DSH 宿主路由 (lib/index.js, ctx.webServer.register)
+   │  RSA 加密 + 转发到 192.18.1.113
+   ▼
+AnyShare 5.0 (auth:9998 / api:9123 / storage:9029)
+```
+
+- host 半用 `ctx.webServer.register({kind:'prefix', path:'/anyshare-api', handler})` 注册代理；
+  **必须** `export const inject = ['webServer']`，否则 cordis 报 `cannot get property webServer without inject`。
+- browser 半注册 `sidebar.panellist` 和同 id 的 keyed `main` 面板；`exports.inject = ['slots','layout','locale']`。
+- 代理接口：`login` / `search` / `list` / `mkdir` / `upload` / `download` / `preview-url`。
+- 关键坑：`apiPost` 拼接 query 时，若 path 已含 `?`（如 `/v1/search?method=search`），必须用 `&` 连接 userid/tokenid，否则爱数返回 520 URI 格式错误。
+
+## 部署状态（2026-11-30）
+
+已部署到 `10.233.2.32` 的 DSH web profile：
+
+```
+profile : /home/dmx/.dsh/profiles/web
+package : <profile>/node_modules/dsh-anyshare-drive   (link 到源目录)
+bundle  : dsh.profile.bundles 中已注册（index 15/16）
+port    : 5000（手动 node 进程，非 systemd）
+```
+
+验证证据：
+- host `IMPORT_OK apply,name`
+- boot-graph `dsh-anyshare-drive/client.js&rev=a1b001b85d9d`
+- bundle `HTTP=200 SIZE=24787`
+- 代理端到端：login / search(hits 2771) / list(44 dirs) / mkdir / upload 全部 `ok:true`
+
+## 重启方式（重要：非 systemd）
+
+机器上多个 DSH 实例（3080/3301-3308/5000），**禁止**用宽泛的 `pkill -f dsh`。
+只针对 5000：
+
+```bash
+# 精确找到 port 5000 的进程并 kill
+ps -eo pid,cmd | grep 'dsh web' | grep -- '--port 5000'
+kill <那些 pid>
+cd /data/deepseek-harness && setsid pnpm dsh web --host 10.233.2.32 --port 5000 \
+  --no-open --public-url https://dsj.fjsg.com.cn/dsh/ \
+  --trusted-host dsj.fjsg.com.cn --trusted-host dsj.fjsg.com.cn:443 \
+  --trusted-host 10.233.2.32:5000 --trusted-host 10.233.2.32 \
+  > /home/dmx/dsh-web-restart.log 2>&1 < /dev/null &
+```
+
+修改插件代码后：重新上传 `lib/*.js` 到 `<profile>/node_modules/dsh-anyshare-drive/lib/`，再按上面重启 5000。
+
+## 用户使用
+
+1. 浏览器打开 `http://10.233.2.32:5000/`（或 `https://dsj.fjsg.com.cn/dsh/`），用 DSH token 登录
+2. 左侧栏出现「爱数云盘」图标（order 32），点击弹出面板
+3. 首次需输入爱数账号密码，勾选「保存用户名和密码」后下次免输入
+4. 用顶部标签切换搜索 / 浏览 / 新建 / 上传
+
+## 遗留
+
+测试时在「运行改善室临时文件」目录留下两个探针文件（`_dsh_plugin_probe_*` 文件夹、`_dsh_upload_verify_*.txt`），因删除权限受限（403）需在爱数网页端手动清理。
